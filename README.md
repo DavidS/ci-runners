@@ -9,7 +9,7 @@ These are the scripts as used for one project (TubeFlow). Adapt before use:
 | What | Where |
 |---|---|
 | Repository the runners register with, runner name and label | `run-job.sh` |
-| Checkout used to warm caches | `build.sh` (`src=`) |
+| Repository used to warm caches | `build.sh` (`repo=`) |
 | Go toolchain and cache warming | `warm.sh` |
 | VM size | `run-job.sh` (`-smp`, `-m`) |
 
@@ -30,7 +30,17 @@ systemctl --user enable --now gha-vm@1 gha-vm@2
 loginctl enable-linger   # keep running while logged out
 ```
 
-Rebuild about monthly: GitHub stops sending jobs to outdated runners.
+Rebuild weekly, so the runner, OS packages, Go and caches stay current (GitHub
+stops sending jobs to outdated runners):
+
+```sh
+ln -s ~/Projects/ci-runners/ci-runners-build.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now ci-runners-build.timer
+```
+
+Each build replaces the previous image and recycles idle runners. A failed build
+keeps the previous image and raises a desktop notification.
 
 ## Isolation
 

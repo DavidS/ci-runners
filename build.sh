@@ -4,11 +4,14 @@
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
 data=~/.local/share/ci-runners
+repo=DavidS/TubeFlow
 mkdir -p "$data/dl" && cd "$data"
+exec 9>build.lock
+flock -n 9 || { echo "another build is running" >&2; exit 1; }
 
 mirror=https://cloud.debian.org/images/cloud/trixie/latest
 img=debian-13-generic-amd64.qcow2
-curl -fsSL -o dl/SHA512SUMS "$mirror/SHA512SUMS"
+curl -fsSL --retry 5 --retry-all-errors -o dl/SHA512SUMS "$mirror/SHA512SUMS"
 (cd dl && { grep " $img\$" SHA512SUMS | sha512sum -c --status 2>/dev/null; }) || curl -fSL -o "dl/$img" "$mirror/$img"
 (cd dl && grep " $img\$" SHA512SUMS | sha512sum -c -)
 
@@ -16,12 +19,11 @@ read -r url sha < <(gh api repos/actions/runner/releases/latest --jq \
   '.assets[] | select(.name|test("^actions-runner-linux-x64-[0-9.]+tar.gz$")) | .browser_download_url + " " + (.digest|ltrimstr("sha256:"))')
 
 seed=$(mktemp -d)
-trap 'rm -rf "$seed"' EXIT
+trap 'rm -rf "$seed" seed.iso golden.tmp.qcow2' EXIT
 echo "instance-id: golden-$(date +%s)" > "$seed/meta-data"
-# Source of origin/main, used only to warm the Go caches. Trusted input.
-src=~/Projects/TubeFlow
-git -C "$src" fetch -q origin
-git -C "$src" archive --format=tar.gz -o "$seed/repo.tar.gz" origin/main
+# Source of main, used only to warm the Go caches. Trusted input. Fetched with
+# gh's token: an SSH agent is not available (or would prompt) under a timer.
+gh api "repos/$repo/tarball/main" > "$seed/repo.tar.gz"
 cp "$here/warm.sh" "$seed/"
 cat > "$seed/user-data" <<CLOUD
 #cloud-config
@@ -73,5 +75,19 @@ timeout 40m qemu-system-x86_64 -enable-kvm -cpu host -smp 8 -m 4G -display none 
   -drive file=golden.tmp.qcow2,if=virtio,discard=unmap -drive file=seed.iso,format=raw,if=virtio,readonly=on \
   -nic user,model=virtio -serial file:build.log
 grep -q GOLDEN-OK build.log || { echo "provisioning failed, see $data/build.log" >&2; exit 1; }
+grep -ao 'warm: FAILED.*' build.log >&2 || true
 mv golden.tmp.qcow2 golden.qcow2
 echo "built $data/golden.qcow2"
+
+# The old image is already unlinked; its space is freed once the last VM using it
+# exits. Recycle idle runners so that happens now. GitHub refuses to delete a
+# busy runner, so this cannot kill a job; busy VMs recycle when their job ends.
+gh api "repos/$repo/actions/runners" \
+  --jq '.runners[] | select(.status == "online" and (.busy | not)) | "\(.id) \(.name)"' |
+while read -r id name; do
+  [[ $name =~ ^zion-([0-9]+)- ]] || continue
+  n=${BASH_REMATCH[1]}
+  if gh api -X DELETE "repos/$repo/actions/runners/$id" >/dev/null 2>&1; then
+    systemctl --user restart "gha-vm@$n"
+  fi
+done

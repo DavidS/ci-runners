@@ -1,0 +1,10 @@
+[Unit]
+Description=Rebuild the CI runner golden image
+
+[Service]
+Type=oneshot
+# A catch-up run at boot can beat the network.
+Restart=on-failure
+RestartSec=15min
+ExecStart=%h/Projects/ci-runners/build.sh
+ExecStopPost=/bin/sh -c '[ "$$SERVICE_RESULT" = success ] || notify-send -u critical "CI runner image build failed" "journalctl --user -u ci-runners-build"'

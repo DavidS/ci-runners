@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly CI runner image rebuild
+
+[Timer]
+# Saturday early, ahead of Renovate's "before 9am on saturday" schedule.
+OnCalendar=Sat 04:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

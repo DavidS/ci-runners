@@ -4,25 +4,39 @@
 set -euo pipefail
 work=~/actions/_work
 repo=$work/TubeFlow/TubeFlow
-mkdir -p "$repo" && tar -xzf "$1" -C "$repo" && cd "$repo"
+mkdir -p "$repo" && tar -xzf "$1" -C "$repo" --strip-components=1 && cd "$repo"
 
-# Where actions/setup-go looks before downloading.
+# Install a toolchain where actions/setup-go looks before downloading.
+install_go() {
+  local dir=$work/_tool/go/$1
+  [[ -e $dir/x64.complete ]] && return
+  mkdir -p "$dir/x64"
+  curl -fsSL --retry 5 --retry-all-errors -o /tmp/go.tgz "https://dl.google.com/go/go$1.linux-amd64.tar.gz"
+  echo "$(curl -fsSL --retry 5 --retry-all-errors "https://dl.google.com/go/go$1.linux-amd64.tar.gz.sha256")  /tmp/go.tgz" | sha256sum -c -
+  tar -xzf /tmp/go.tgz -C "$dir/x64" --strip-components=1
+  touch "$dir/x64.complete"
+  rm /tmp/go.tgz
+}
+# The latest release, so a version bump finds it already there; and the one
+# go.mod pins, which is what jobs run and therefore what gets the warm caches.
+latest=$(curl -fsSL --retry 5 --retry-all-errors 'https://go.dev/VERSION?m=text' | sed -n '1s/^go//p')
 ver=$(awk '$1=="go"{print $2}' go.mod)
+install_go "$latest"
+install_go "$ver"
+echo "go: latest $latest, go.mod $ver"
 tc=$work/_tool/go/$ver
-mkdir -p "$tc/x64"
-curl -fsSL -o /tmp/go.tgz "https://dl.google.com/go/go$ver.linux-amd64.tar.gz"
-echo "$(curl -fsSL "https://dl.google.com/go/go$ver.linux-amd64.tar.gz.sha256")  /tmp/go.tgz" | sha256sum -c -
-tar -xzf /tmp/go.tgz -C "$tc/x64" --strip-components=1
-touch "$tc/x64.complete"
-rm /tmp/go.tgz
 export PATH=$tc/x64/bin:$PATH GOTOOLCHAIN=local
 
 dsv=$(awk '$1=="DATASTAR_VERSION:"{print $2; exit}' .github/workflows/ci.yml)
 if [[ -n $dsv ]]; then
-  curl -fsSL "https://cdn.jsdelivr.net/gh/starfederation/datastar@$dsv/bundles/datastar.js" -o static/datastar.js
+  curl -fsSL --retry 5 --retry-all-errors "https://cdn.jsdelivr.net/gh/starfederation/datastar@$dsv/bundles/datastar.js" -o static/datastar.js
 fi
 
 go mod download
+# Warming is best effort: a broken main must not block the runner, OS and Go
+# refresh. build.sh repeats these lines in its own output.
+set +e
+trap 'echo "warm: FAILED: $BASH_COMMAND"' ERR
 go tool templ generate
 go tool sqlc generate
 make fmt build lint vulncheck check-inline-handlers
