@@ -1,0 +1,45 @@
+# ci-runners
+
+Ephemeral GitHub Actions runners as QEMU/KVM VMs on a Linux workstation. Each VM
+takes one job, powers off and is recreated from a golden Debian image. No
+libvirt, no root at run time.
+
+These are the scripts as used for one project (TubeFlow). Adapt before use:
+
+| What | Where |
+|---|---|
+| Repository the runners register with, runner name and label | `run-job.sh` |
+| Checkout used to warm caches | `build.sh` (`src=`) |
+| Go toolchain and cache warming | `warm.sh` |
+| VM size | `run-job.sh` (`-smp`, `-m`) |
+
+## Requirements
+
+`qemu-system-x86`, `qemu-utils`, `passt`, `genisoimage`, `curl`, `git`, access to
+`/dev/kvm`, and `gh` logged in with admin rights on the repository.
+
+## Use
+
+Clone to `~/Projects/ci-runners` (the unit file expects that path).
+
+```sh
+./build.sh
+ln -s ~/Projects/ci-runners/gha-vm@.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now gha-vm@1 gha-vm@2
+loginctl enable-linger   # keep running while logged out
+```
+
+Rebuild about monthly: GitHub stops sending jobs to outdated runners.
+
+## Isolation
+
+The `gh` token stays on the host; a guest only gets a single-use runner config.
+`passt --no-map-gw` blocks the host's loopback services, **not** the rest of your
+network or host services listening on other addresses. Only run code you are
+prepared to give that access, and do not use this for public repositories that
+accept pull requests from strangers.
+
+## License
+
+MIT
