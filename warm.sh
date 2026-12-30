@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs inside the image build as `runner`: bake Go, modules and build/lint caches.
+# Runs inside the image build as `runner`: bake Go, Atlas, modules and build/lint caches.
 # Paths must match what jobs use, or the caches miss.
 set -euo pipefail
 work=~/actions/_work
@@ -26,6 +26,16 @@ install_go "$ver"
 echo "go: latest $latest, go.mod $ver"
 tc=$work/_tool/go/$ver
 export PATH=$tc/x64/bin:$PATH GOTOOLCHAIN=local
+
+# Atlas, at the version the repo pins. Jobs only check it, so failing here is fatal.
+atlas=$(sed -nE 's/^[[:space:]]*ATLAS_VERSION[=:][[:space:]]*"?(v[0-9.]+)"?.*/\1/p' \
+  $(ls scripts/install-atlas.sh .github/workflows/ci.yml 2>/dev/null) | sed -n 1p)
+url=https://release.ariga.io/atlas/atlas-linux-amd64-${atlas:?no ATLAS_VERSION found}
+curl -fsSL --retry 5 --retry-all-errors -o /tmp/atlas "$url"
+echo "$(curl -fsSL --retry 5 --retry-all-errors "$url.sha256")  /tmp/atlas" | sha256sum -c -
+install -m 755 /tmp/atlas /usr/local/bin/atlas
+rm /tmp/atlas
+atlas version
 
 dsv=$(awk '$1=="DATASTAR_VERSION:"{print $2; exit}' .github/workflows/ci.yml)
 if [[ -n $dsv ]]; then

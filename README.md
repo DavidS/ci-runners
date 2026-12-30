@@ -10,7 +10,7 @@ These are the scripts as used for one project (TubeFlow). Adapt before use:
 |---|---|
 | Repository the runners register with, runner name and label | `run-job.sh` |
 | Repository used to warm caches | `build.sh` (`repo=`) |
-| Go toolchain and cache warming | `warm.sh` |
+| Go toolchain, Atlas and cache warming | `warm.sh` |
 | VM size | `run-job.sh` (`-smp`, `-m`) |
 
 ## Requirements

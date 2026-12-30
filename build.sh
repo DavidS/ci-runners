@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the golden runner image. Re-run to refresh the runner, OS packages and Go caches
+# Build the golden runner image. Re-run to refresh the runner, OS packages, Atlas and Go caches
 # (GitHub rejects runners that fall more than ~30 days behind).
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
